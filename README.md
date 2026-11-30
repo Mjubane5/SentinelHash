@@ -87,10 +87,30 @@ API endpoints:
 
 > ⚠️ The dashboard has no authentication and listens only on localhost by default. On a cloud server, reach it through an SSH tunnel (`ssh -L 5000:localhost:5000 ec2-user@host`) rather than opening the port to the internet.
 
+### 🐳 Docker
+The image runs as an unprivileged user, has a read-only filesystem and no Linux capabilities. The watched folder is mounted read-only.
+
+```bash
+# Dashboard on http://127.0.0.1:5000, watching /etc/nginx
+WATCH_DIR=/etc/nginx docker compose up -d --build
+
+# One-off CLI check against a saved baseline (exit code 1 = tampering)
+docker build -t sentinelhash .
+docker run --rm -v /etc/nginx:/watched:ro -v "$PWD/baselines:/baselines" sentinelhash \
+    python sentinel.py /watched --save-baseline /baselines/nginx.json --once
+docker run --rm -v /etc/nginx:/watched:ro -v "$PWD/baselines:/baselines" sentinelhash \
+    python sentinel.py /watched --baseline /baselines/nginx.json --once
+```
+
+> The container user is UID `10001`. On Linux, create the baselines folder first and make it writable for that user: `mkdir -p baselines && sudo chown 10001 baselines`.
+
 ## 🧪 Running the tests
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## 🖥️ Part of the Security Console
+SentinelHash also powers the file integrity side of the [**Security Console**](https://github.com/Mjubane5/security-console): one web UI with login, live alerts, Prometheus metrics and Grafana dashboards.
 
 ## 🔭 Possible next steps
 * Email, Slack or webhook notifications on alerts

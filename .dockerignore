@@ -1,0 +1,10 @@
+.git
+.gitignore
+venv
+.venv
+tests
+watched
+baselines
+**/__pycache__
+*.jsonl
+baseline*.json

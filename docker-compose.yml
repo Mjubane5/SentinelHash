@@ -1,0 +1,28 @@
+# SentinelHash dashboard
+#
+#   WATCH_DIR=/etc/nginx docker compose up -d --build
+#   open http://127.0.0.1:5000
+#
+# The dashboard has no login, so it is published on 127.0.0.1 only. To reach it
+# from another machine, use an SSH tunnel (ssh -L 5000:localhost:5000 user@host)
+# or the Security Console (https://github.com/Mjubane5/security-console).
+
+services:
+  sentinelhash:
+    build: .
+    image: sentinelhash:latest
+    container_name: sentinelhash
+    restart: unless-stopped
+    environment:
+      SENTINEL_INTERVAL: ${SENTINEL_INTERVAL:-2}
+    ports:
+      - "127.0.0.1:${SENTINEL_PORT:-5000}:5000"
+    volumes:
+      # The folder to protect, mounted read-only so the monitor can't alter it.
+      - ${WATCH_DIR:-./watched}:/watched:ro
+      # Saved baselines for CLI runs (python sentinel.py ... --save-baseline /baselines/x.json)
+      - ./baselines:/baselines
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
