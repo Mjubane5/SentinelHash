@@ -5,18 +5,94 @@
 ![Security](https://img.shields.io/badge/Security-Cryptography-success.svg)
 
 ## 📌 Overview
-**SentinelHash** is a lightweight, high-performance File Integrity Monitor (FIM) built in Python. It utilizes cryptographic hashing algorithms to establish a baseline fingerprint of sensitive files and continuously monitors for unauthorized modifications, data corruption, or malicious injections.
+**SentinelHash** is a lightweight File Integrity Monitor (FIM) written in Python. It records a SHA-256 baseline fingerprint of sensitive files, then keeps checking them so it can catch unauthorised changes, corruption or injected files.
 
-This project was built and tested on an **AWS EC2 Linux environment**, demonstrating practical application in cloud infrastructure security.
+It was built and tested on an **AWS EC2 Linux** server to show how it applies to cloud infrastructure security.
 
-## 🧠 The Cryptographic Logic
-At its core, SentinelHash relies on the **SHA-256 (Secure Hash Algorithm 256-bit)** one-way function. 
-* It reads the target file in binary chunks (to efficiently handle large files without consuming massive RAM).
-* It computes a deterministic, 64-character hexadecimal fingerprint.
-* Because SHA-256 possesses the "avalanche effect," altering even a single byte of data in the file completely changes the resulting hash, instantly triggering a critical alert.
+## 🧠 How it works
+SentinelHash is built on **SHA-256**, a one-way hash function.
+* Files are read in 64 KB binary chunks, so even very large files never need to fit in memory.
+* Each file gets a fixed 64-character hexadecimal fingerprint.
+* Because of SHA-256's **avalanche effect**, changing even one byte gives a completely different hash, which raises an alert.
 
-## 🚀 Key Features
-* **Zero-Dependency Architecture:** Uses only built-in Python libraries (`hashlib`, `os`, `time`), meaning it can be dropped into any native Linux/Unix cloud server without complex installations.
-* **Continuous Monitoring:** Implements an efficient `while` loop with sleep intervals to minimize CPU overhead while providing near real-time intrusion detection.
-* **Cloud-Native Deployment:** Designed to run headlessly on virtualized cloud nodes (e.g., AWS EC2, Azure VMs).
+On every check the engine compares the new fingerprints with the baseline and records one of three events:
 
+| Event | Meaning |
+|---|---|
+| `MODIFIED` | The file's contents changed |
+| `DELETED` | A file in the baseline is gone |
+| `CREATED` | A new file appeared in a watched directory (e.g. a dropped web shell) |
+
+## 🚀 Features
+* **Watch files or whole directory trees**, with recursive scanning.
+* **Detects modifications, deletions and new files.**
+* **Saved baselines:** take a trusted snapshot at deploy time (`--save-baseline`) and check against it later, even after a reboot.
+* **Automation-friendly:** `--once` exits with code `1` when changes are found, so it works from cron, CI or systemd timers.
+* **JSON-lines alert log** that can feed a SIEM (Splunk, ELK, CloudWatch Logs).
+* **Web dashboard** whose alerts stay raised until an operator acknowledges them.
+* **Zero-dependency core:** `monitor.py` and `sentinel.py` use only the Python standard library. Flask is needed only for the dashboard.
+
+## 🗂️ Project structure
+```
+monitor.py            Integrity engine (hashing, baselines, change detection)
+sentinel.py           Command-line monitor
+app.py                Flask web dashboard + JSON API
+templates/index.html  Dashboard UI
+tests/                Unit tests
+```
+
+## ⚙️ Usage
+
+### Command line (no installation needed)
+```bash
+# Watch a single file (checks every 2 seconds)
+python sentinel.py target_file.txt
+
+# Watch several directories every 5 seconds and log alerts as JSON lines
+python sentinel.py /etc/nginx /var/www/html --interval 5 --log alerts.jsonl
+
+# Save a trusted baseline at deploy time...
+python sentinel.py /etc/nginx --save-baseline nginx-baseline.json --once
+# ...then verify against it later (exit code 1 = tampering detected)
+python sentinel.py /etc/nginx --baseline nginx-baseline.json --once
+```
+
+Example alert:
+```
+[CRITICAL] [2026-11-30T07:18:23+00:00] MODIFIED /etc/nginx/nginx.conf  (3bfc269594ef -> fb04dcb6970e)
+```
+
+### Web dashboard
+```bash
+pip install -r requirements.txt
+python app.py                      # http://127.0.0.1:5000
+```
+
+Set these environment variables to configure it:
+
+| Variable | Default | Description |
+|---|---|---|
+| `SENTINEL_TARGETS` | `target_file.txt` | Paths to watch, separated by `:` (Linux) or `;` (Windows) |
+| `SENTINEL_INTERVAL` | `2` | Seconds between checks |
+| `SENTINEL_HOST` | `127.0.0.1` | Interface to bind |
+| `SENTINEL_PORT` | `5000` | Port |
+
+API endpoints:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/status` | Current status, file count and event history |
+| `POST` | `/api/acknowledge` | Clear the alert state |
+| `POST` | `/api/rebaseline` | Trust every watched file as it is now |
+
+> ⚠️ The dashboard has no authentication and listens only on localhost by default. On a cloud server, reach it through an SSH tunnel (`ssh -L 5000:localhost:5000 ec2-user@host`) rather than opening the port to the internet.
+
+## 🧪 Running the tests
+```bash
+python -m unittest discover -s tests -v
+```
+
+## 🔭 Possible next steps
+* Email, Slack or webhook notifications on alerts
+* Real-time detection with OS file events (inotify / ReadDirectoryChangesW)
+* Signed baselines so an attacker can't quietly rewrite the trusted snapshot

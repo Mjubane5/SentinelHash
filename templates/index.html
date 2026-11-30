@@ -1,28 +1,107 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SentinelHash Dashboard</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .hash { font-family: ui-monospace, Consolas, monospace; font-size: .85em; }
+        td.path { word-break: break-all; }
+    </style>
 </head>
 <body class="bg-light">
-    <div class="container mt-5">
-        <h1 class="mb-4">SentinelHash Dashboard</h1>
-        <div class="card p-4">
-            <p>Status: <strong id="status">Loading...</strong></p>
-            <h5>Alert History:</h5>
-            <ul id="history" class="list-group"></ul>
+<div class="container py-5">
+    <h1 class="mb-4">SentinelHash Dashboard</h1>
+
+    <div id="statusCard" class="card mb-4 border-3">
+        <div class="card-body d-flex flex-wrap align-items-center gap-3">
+            <div class="flex-grow-1">
+                <div class="text-muted small">Status</div>
+                <div id="status" class="fs-4 fw-bold">Loading...</div>
+                <div class="small text-muted">
+                    <span id="files">0</span> file(s) tracked &middot;
+                    checked every <span id="interval">-</span>s &middot;
+                    last check <span id="lastCheck">-</span>
+                </div>
+            </div>
+            <button id="ackBtn" class="btn btn-outline-secondary" disabled>Acknowledge alerts</button>
+            <button id="rebaseBtn" class="btn btn-outline-primary">Accept current state as baseline</button>
         </div>
     </div>
-    <script>
-        setInterval(() => {
-            fetch('/api/status')
-                .then(r => r.json())
-                .then(data => {
-                    document.getElementById('status').innerText = data.status;
-                    const list = document.getElementById('history');
-                    list.innerHTML = data.history.map(h => `<li class="list-group-item text-danger">${h}</li>`).join('');
-                });
-        }, 2000);
-    </script>
+
+    <div class="card">
+        <div class="card-header">Event history</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead><tr><th>Time (UTC)</th><th>Event</th><th>File</th><th>Old hash</th><th>New hash</th></tr></thead>
+                <tbody id="history"><tr><td colspan="5" class="text-muted">No changes detected yet.</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+const badge = { MODIFIED: "bg-danger", DELETED: "bg-dark", CREATED: "bg-warning text-dark" };
+
+function cell(text, cls) {
+    const td = document.createElement("td");
+    td.textContent = text;   // textContent, never innerHTML: file names are untrusted
+    if (cls) td.className = cls;
+    return td;
+}
+
+function render(data) {
+    document.getElementById("status").textContent = data.status;
+    document.getElementById("files").textContent = data.files_tracked;
+    document.getElementById("interval").textContent = data.interval_seconds;
+    document.getElementById("lastCheck").textContent = data.last_check || "-";
+    const card = document.getElementById("statusCard");
+    card.classList.toggle("border-danger", !data.healthy);
+    card.classList.toggle("border-success", data.healthy);
+    document.getElementById("ackBtn").disabled = data.healthy;
+
+    const body = document.getElementById("history");
+    body.replaceChildren();
+    if (!data.history.length) {
+        const row = document.createElement("tr");
+        const td = cell("No changes detected yet.", "text-muted");
+        td.colSpan = 5;
+        row.append(td);
+        body.append(row);
+        return;
+    }
+    for (const e of data.history) {
+        const row = document.createElement("tr");
+        const kind = document.createElement("td");
+        const span = document.createElement("span");
+        span.className = "badge " + (badge[e.kind] || "bg-secondary");
+        span.textContent = e.kind;
+        kind.append(span);
+        row.append(
+            cell(e.timestamp), kind, cell(e.path, "path"),
+            cell((e.old_hash || "-").slice(0, 16), "hash"),
+            cell((e.new_hash || "-").slice(0, 16), "hash"),
+        );
+        body.append(row);
+    }
+}
+
+async function refresh(url = "/api/status", method = "GET") {
+    try {
+        const r = await fetch(url, { method });
+        render(await r.json());
+    } catch (err) {
+        document.getElementById("status").textContent = "Dashboard offline";
+    }
+}
+
+document.getElementById("ackBtn").onclick = () => refresh("/api/acknowledge", "POST");
+document.getElementById("rebaseBtn").onclick = () => {
+    if (confirm("Trust every watched file exactly as it is now?")) refresh("/api/rebaseline", "POST");
+};
+refresh();
+setInterval(refresh, 2000);
+</script>
 </body>
 </html>
